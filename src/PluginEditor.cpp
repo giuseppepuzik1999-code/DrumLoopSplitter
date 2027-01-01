@@ -363,6 +363,7 @@ Editor::Editor (Processor& p)
       padLowCut (look, "Low cut", Pad::lowCutOff, Pad::highCutOff, 1, Pad::lowCutOff, [] (double v) { return v <= Pad::lowCutOff ? String ("Off") : hertz (v); }),
       padHighCut (look, "High cut", Pad::lowCutOff, Pad::highCutOff, 1, Pad::highCutOff, [] (double v) { return v >= Pad::highCutOff ? String ("Off") : hertz (v); }),
       midiTile (*this, "Drag MIDI", [this] { auto f = processor.writeMidi(); return f == File() ? StringArray() : StringArray (f.getFullPathName()); }),
+      loopTile (*this, "Drag loop", [this] { auto f = processor.writeLoop(); return f == File() ? StringArray() : StringArray (f.getFullPathName()); }),
       allTile (*this, "Drag all", [this] { StringArray a; for (auto& f : processor.writeAllPads()) a.add (f.getFullPathName()); return a; }),
       padTile (*this, "Drag sample", [this]
       {
@@ -373,7 +374,7 @@ Editor::Editor (Processor& p)
 {
     setLookAndFeel (&look); tooltips.setLookAndFeel (&look);
     for (auto* b : { &open, &browse, &play, &exportAll, &drums, &slices, &gate, &previousHit, &nextHit, &reverse, &rename, &lowOrder, &highOrder }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
-    for (auto* c : std::initializer_list<Component*> { &sensitivity, &grouping, &volume, &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &midiTile, &allTile, &padTile, &wave, &viewport }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<Component*> { &sensitivity, &grouping, &volume, &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &midiTile, &loopTile, &allTile, &padTile, &wave, &viewport }) addAndMakeVisible (c);
     viewport.setViewedComponent (&grid, false); viewport.setScrollBarsShown (true, false);
     gate.setClickingTogglesState (true);
 
@@ -384,6 +385,7 @@ Editor::Editor (Processor& p)
     slices.setTooltip ("Keys play every slice of the loop in order, starting at C5");
     gate.setTooltip ("On: a sound stops when the key is released. Off: it always plays to its end.");
     midiTile.setTooltip ("Drag onto the playlist or piano roll: the loop's rhythm as notes");
+    loopTile.setTooltip ("Drag the whole original loop out as one sample");
     allTile.setTooltip ("Drag every drum sample out at once");
     sensitivity.slider.setTooltip ("Higher finds quieter hits. Starts over from automatic slice markers.");
     grouping.slider.setTooltip ("Higher merges hits that sound alike, lower tells them apart");
@@ -478,7 +480,7 @@ void Editor::refresh()
         cards.back()->setTooltip ("Click to hear it, drag it into the DAW, right-click for more");
         grid.addAndMakeVisible (*cards.back());
     }
-    for (auto* c : std::initializer_list<Component*> { &play, &exportAll, &midiTile, &allTile, &sensitivity, &grouping }) c->setEnabled (kit != nullptr);
+    for (auto* c : std::initializer_list<Component*> { &play, &exportAll, &midiTile, &loopTile, &allTile, &sensitivity, &grouping }) c->setEnabled (kit != nullptr);
     for (auto* c : std::initializer_list<Component*> { &drums, &slices, &gate, &sensitivity, &grouping, &volume, &viewport }) c->setVisible (kit != nullptr);
     wave.kitChanged (newLoop);
     updateInspector(); layoutPads(); repaint();
@@ -597,8 +599,10 @@ void Editor::resized()
 
     header = r.removeFromTop (px (40));
     auto h = header.reduced (0, px (5));
-    auto right = [&] (Component& c, int w) { c.setBounds (h.removeFromRight (px ((float) w))); h.removeFromRight (px (6)); };
-    right (allTile, 84); right (midiTile, 92); right (exportAll, 84); right (play, 84); right (open, 64); if (LoopBrowser::isSupported()) right (browse, 92);
+    const int buttons = 84 * 4 + 92 + 64 + 6 * 6 + (LoopBrowser::isSupported() ? 92 + 6 : 0);
+    const float squeeze = jlimit (0.7f, 1.0f, (float) (h.getWidth() - px (90)) / (float) px ((float) buttons));   // keeps room for the loop's name
+    auto right = [&] (Component& c, int w) { c.setBounds (h.removeFromRight (px ((float) w * squeeze))); h.removeFromRight (px (6 * squeeze)); };
+    right (allTile, 84); right (loopTile, 84); right (midiTile, 92); right (exportAll, 84); right (play, 84); right (open, 64); if (LoopBrowser::isSupported()) right (browse, 92);
     header = h;
     r.removeFromTop (px (6));
 

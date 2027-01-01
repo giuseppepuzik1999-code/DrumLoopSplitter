@@ -31,6 +31,7 @@ public:
     juce::File exportFolder() const;
     juce::File writePad (int index) const;
     juce::File writeSlice (int index) const;
+    juce::File writeLoop() const;                        // the whole loop, untouched
     juce::File writeMidi() const;
     juce::Array<juce::File> writeAllPads() const;
 

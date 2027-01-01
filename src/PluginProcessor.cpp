@@ -292,6 +292,12 @@ File Processor::writeSlice (int i) const
     return writeWav (k->sliceName (i), *k->renderSlice (i), k->loop->sampleRate);
 }
 
+File Processor::writeLoop() const
+{
+    auto k = getKit();
+    return k != nullptr ? writeWav (k->loop->name, *k->loop->audio, k->loop->sampleRate) : File();
+}
+
 Array<File> Processor::writeAllPads() const
 {
     Array<File> files;

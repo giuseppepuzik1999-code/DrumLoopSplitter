@@ -87,6 +87,12 @@ int main (int argc, char** argv)
     check (r != nullptr && r->lengthInSamples == p.getKit()->pads[0].rendered->getNumSamples(), "WAV export: " + wav.getFullPathName());
     check (p.writePad (0) == wav, "same audio reuses the file");
     p.editPad (0, [] (Pad& x) { x.gainDb = -3; }); check (p.writePad (0) != wav, "changed audio never overwrites an exported file");
+    {
+        const auto whole = p.writeLoop(); AudioFormatManager f; f.registerBasicFormats(); std::unique_ptr<AudioFormatReader> w (f.createReaderFor (whole));
+        const auto& a = *p.getKit()->loop->audio; AudioBuffer<float> b (a.getNumChannels(), a.getNumSamples()); float d = 1;
+        if (w != nullptr && w->lengthInSamples == a.getNumSamples() && w->read (&b, 0, b.getNumSamples(), 0, true, true)) { d = 0; for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, std::abs (a.getSample (0, i) - b.getSample (0, i))); }
+        check (d < 1.0e-5f, "whole loop as one sample: " + whole.getFileName());
+    }
     const auto mid = p.writeMidi(); MidiFile m; FileInputStream in (mid); check (in.openedOk() && m.readFrom (in) && m.getTrack (0)->getNumEvents() >= 8, "MIDI export");
 
     MemoryBlock state; p.getStateInformation (state);

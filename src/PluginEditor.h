@@ -170,7 +170,7 @@ private:
     juce::TextButton open { "Open" }, browse { "Looperman" }, play { "Play loop" }, exportAll { "Export all" }, drums { "Drums" }, slices { "Slices" }, gate { "Gate" };
     juce::TextButton previousHit { "<" }, nextHit { ">" }, reverse { "Reverse" }, rename { "Rename" }, lowOrder, highOrder;
     Knob sensitivity, grouping, volume, padGain, padPunch, padPitch, padLength, padLowCut, padHighCut;
-    DragTile midiTile, allTile, padTile;
+    DragTile midiTile, loopTile, allTile, padTile;
     WaveView wave { *this };
     juce::Viewport viewport; juce::Component grid;
     std::vector<std::unique_ptr<PadCard>> cards;
