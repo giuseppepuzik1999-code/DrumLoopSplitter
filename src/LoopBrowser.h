@@ -25,7 +25,7 @@ private:
     struct Page;
     void setStatus (juce::String s) { status = std::move (s); repaint(); }
     juce::File folder;
-    juce::TextButton back { "<" }, forward { ">" }, reload { "Reload" }, start { "Looperman" }, close { "Close" };
+    juce::TextButton back { "<" }, forward { ">" }, reload { "Reload" }, start { "Start page" }, close { "Close" };
     juce::String status; juce::Rectangle<int> statusArea, pageArea;
     float scale = 1.0f;
     std::unique_ptr<Page> page;
