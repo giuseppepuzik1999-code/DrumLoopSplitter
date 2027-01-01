@@ -17,8 +17,6 @@ public:
     void setSlicePositions (std::vector<int>);  // after a manual marker edit
     Kit::Ptr getKit() const;
     void editPad (int index, const std::function<void (Pad&)>&);
-    void setSeparateOutputs (bool);             // every drum on its own output, for its own mixer track
-    bool hasSeparateOutputs() const { return separateOutputs; }
     void mergePads (int from, int into);
     void moveSlice (int slice, int toPad);      // toPad == -1 makes a new drum
     bool isBusy() const { return busy; }
@@ -62,18 +60,19 @@ public:
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
+    std::optional<juce::String> getNameForMidiNoteNumber (int note, int channel) override;   // shown in the host's piano roll
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override;
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
 private:
-    static BusesProperties buses();
     struct Voice
     {
         Kit::Ptr kit; AudioPtr keep;                       // whatever owns the samples
         const juce::AudioBuffer<float>* source = nullptr;
         double position = 0, step = 1; int end = 0;
         float gain = 0, release = 1, releaseStep = 0;
-        int note = -1, output = 0; juce::uint32 age = 0; bool loop = false, fades = false;
+        int note = -1; juce::uint32 age = 0; bool loop = false, fades = false;
     };
 
     void publish (Kit::Ptr);
@@ -103,8 +102,9 @@ private:
     juce::CriticalSection resultLock;
     Kit::Ptr pending; bool finished = false; juce::String pendingMessage, message;
     std::vector<int> manualPositions; bool manual = false;
-    std::atomic<bool> separateOutputs { false };
     std::atomic<bool> busy { false }; bool resliceQueued = false;
+
+    struct NoteNames; std::unique_ptr<NoteNames> noteNames;
 
     std::array<Voice, 48> voices;
     juce::uint32 voiceAge = 0;

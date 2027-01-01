@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <juce_audio_processors_headless/format_types/VST3_SDK/pluginterfaces/vst/ivstunits.h>
 using namespace juce;
 
 static AudioProcessorValueTreeState::ParameterLayout layout()
@@ -12,23 +13,50 @@ static AudioProcessorValueTreeState::ParameterLayout layout()
     return l;
 }
 
-AudioProcessor::BusesProperties Processor::buses()
+// Tells the host when the names of the keys have changed, which JUCE has no call for.
+struct Processor::NoteNames final : public VST3ClientExtensions
 {
-    auto b = BusesProperties().withOutput ("Main", AudioChannelSet::stereo(), true);
-    for (int i = 1; i < Kit::numOutputs; ++i) b = b.withOutput ("Out " + String (i + 1), AudioChannelSet::stereo(), true);
-    return b;
+    ~NoteNames() override { setIComponentHandler (nullptr); }
+    void setIComponentHandler (Steinberg::FUnknown* handler) override
+    {
+        if (host != nullptr) host->release();
+        host = nullptr;
+        if (handler != nullptr && handler->queryInterface (Steinberg::Vst::IUnitHandler_iid, (void**) &host) != Steinberg::kResultOk) host = nullptr;
+        sent.clear();
+    }
+    void update (const Processor& p)
+    {
+        StringArray now;
+        for (int n = firstNote; n < 128; ++n) now.add (const_cast<Processor&> (p).getNameForMidiNoteNumber (n, 1).value_or (String()));
+        if (host == nullptr || now == sent) return;
+        sent = now;
+        constexpr int juceProgramList = 0x70727374;   // the list id of the JUCE wrapper, 'prst'
+        host->notifyProgramListChange (juceProgramList, Steinberg::Vst::kAllProgramInvalid);
+    }
+    Steinberg::Vst::IUnitHandler* host = nullptr;
+    StringArray sent;
+};
+VST3ClientExtensions* Processor::getVST3ClientExtensions() { return noteNames.get(); }
+
+std::optional<String> Processor::getNameForMidiNoteNumber (int note, int)
+{
+    const auto k = getKit();
+    const int i = note - firstNote;
+    if (k == nullptr || i < 0 || note > 127) return {};
+    if (getMode() == Slices) return i < (int) k->slices.size() ? std::optional<String> (k->sliceName (i)) : std::nullopt;
+    return i < (int) k->pads.size() ? std::optional<String> (k->pads[(size_t) i].name) : std::nullopt;
 }
 
 Processor::Processor()
-    : AudioProcessor (buses()),
-      params (*this, nullptr, "PARAMS", layout())
+    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+      params (*this, nullptr, "PARAMS", layout()), noteNames (std::make_unique<NoteNames>())
 {
     formats.registerBasicFormats();
     gainParam  = dynamic_cast<AudioParameterFloat*> (params.getParameter ("gain"));
     pitchParam = dynamic_cast<AudioParameterFloat*> (params.getParameter ("pitch"));
     gateParam  = dynamic_cast<AudioParameterBool*> (params.getParameter ("gate"));
     modeParam  = dynamic_cast<AudioParameterChoice*> (params.getParameter ("mode"));
-    startTimer (1000);
+    startTimer (250);
 }
 
 Processor::~Processor()
@@ -55,10 +83,8 @@ Kit::Ptr Processor::analyse (LoopPtr loop, std::vector<int>* positions, const Ki
 {
     const dls::Settings s { sensitivity.load(), grouping.load() };
     const auto channels = toChannels (*loop->audio);
-    auto next = Kit::fromResult (loop, positions != nullptr ? dls::analyseAt (channels, loop->sampleRate, *positions, s)
+    return Kit::fromResult (loop, positions != nullptr ? dls::analyseAt (channels, loop->sampleRate, *positions, s)
                                                             : dls::analyse (channels, loop->sampleRate, s), previous);
-    if (separateOutputs) next->routeSeparately (true);
-    return next;
 }
 
 void Processor::startJob (std::function<Kit::Ptr()> work)
@@ -135,11 +161,13 @@ void Processor::publish (Kit::Ptr next)
 {
     { const ScopedLock sl (kitLock); kit = next; if (next != nullptr) alive.add (next); }
     { const SpinLock::ScopedLockType sl (audioLock); std::swap (audioKit, next); }
+    if (MessageManager::existsAndIsCurrentThread()) noteNames->update (*this);
     sendChangeMessage();
 }
 
 void Processor::timerCallback()
 {
+    noteNames->update (*this);
     const ScopedLock sl (kitLock);
     for (int i = alive.size(); --i >= 0;) if (alive.getObjectPointerUnchecked (i)->getReferenceCount() == 1) alive.remove (i);
 }
@@ -157,19 +185,6 @@ void Processor::editPad (int index, const std::function<void (Pad&)>& change)
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
 }
 
-void Processor::setSeparateOutputs (bool separate)
-{
-    separateOutputs = separate;
-    if (auto current = getKit())
-    {
-        Kit::Ptr next = new Kit (*current);
-        next->routeSeparately (separate);
-        publish (next);
-    }
-    else sendChangeMessage();
-    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
-}
-
 static void removePad (Kit& k, int index)
 {
     k.pads.erase (k.pads.begin() + index);
@@ -183,7 +198,11 @@ void Processor::mergePads (int from, int into)
     Kit::Ptr next = new Kit (*current);
     for (auto& s : next->slices) if (s.pad == from) s.pad = into;
     auto& a = next->pads[(size_t) from]; auto& b = next->pads[(size_t) into];
-    if (a.isolated == nullptr && b.isolated == nullptr) b.hits.insert (b.hits.end(), a.hits.begin(), a.hits.end());
+    if (a.isolated == nullptr && b.isolated == nullptr) {
+        const int chosen = b.hits[(size_t) b.chosen], best = b.hits[(size_t) b.best];
+        auto all = b.hits; all.insert (all.end(), a.hits.begin(), a.hits.end());
+        b.setHits (std::move (all), chosen, best);
+    }
     removePad (*next, from);
     publish (next);
 }
@@ -204,9 +223,11 @@ void Processor::moveSlice (int slice, int toPad)
     }
     auto& source = next->pads[(size_t) from]; auto& target = next->pads[(size_t) toPad];
     if (target.isolated != nullptr) return;
-    source.hits.erase (std::remove (source.hits.begin(), source.hits.end(), slice), source.hits.end());
-    source.chosen = 0;
-    target.hits.push_back (slice);
+    const auto at = [] (const Pad& p, int i) { return isPositiveAndBelow (i, (int) p.hits.size()) ? p.hits[(size_t) i] : -1; };
+    auto rest = source.hits; rest.erase (std::remove (rest.begin(), rest.end(), slice), rest.end());
+    source.setHits (std::move (rest), at (source, source.chosen), at (source, source.best));
+    auto more = target.hits; more.push_back (slice);
+    target.setHits (std::move (more), at (target, target.chosen), at (target, target.best));
     next->slices[(size_t) slice].pad = toPad;
     next->renderPad (toPad);
     if (source.hits.empty()) removePad (*next, from); else next->renderPad (from);
@@ -261,14 +282,14 @@ File Processor::writeWav (const String& name, const AudioBuffer<float>& audio, d
 File Processor::writePad (int i) const
 {
     auto k = getKit();
-    return k != nullptr && isPositiveAndBelow (i, (int) k->pads.size()) ? writeWav (k->pads[(size_t) i].name, *k->pads[(size_t) i].rendered, k->loop->sampleRate) : File();
+    return k != nullptr && isPositiveAndBelow (i, (int) k->pads.size()) ? writeWav (k->hitName (i, k->pads[(size_t) i].chosen), *k->pads[(size_t) i].rendered, k->loop->sampleRate) : File();
 }
 
 File Processor::writeSlice (int i) const
 {
     auto k = getKit();
     if (k == nullptr || ! isPositiveAndBelow (i, (int) k->slices.size())) return {};
-    return writeWav ("Slice " + String (i + 1).paddedLeft ('0', 2) + " " + k->pads[(size_t) k->slices[(size_t) i].pad].name, *k->renderSlice (i), k->loop->sampleRate);
+    return writeWav (k->sliceName (i), *k->renderSlice (i), k->loop->sampleRate);
 }
 
 Array<File> Processor::writeAllPads() const
@@ -330,8 +351,6 @@ void Processor::prepareToPlay (double rate, int)
 
 bool Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
-    for (int i = 1; i < l.outputBuses.size(); ++i)
-        if (const auto& set = l.outputBuses.getReference (i); ! set.isDisabled() && set != AudioChannelSet::stereo()) return false;
     return l.getMainOutputChannelSet() == AudioChannelSet::stereo() || l.getMainOutputChannelSet() == AudioChannelSet::mono();
 }
 
@@ -357,14 +376,12 @@ void Processor::noteOn (int note, float velocity)
     {
         if (! isPositiveAndBelow (index, (int) audioKit->pads.size())) return;
         v.source = audioKit->pads[(size_t) index].rendered.get(); v.end = v.source->getNumSamples();
-        v.output = audioKit->pads[(size_t) index].output;
     }
     else
     {
         if (! isPositiveAndBelow (index, (int) audioKit->slices.size())) return;
         const auto& s = audioKit->slices[(size_t) index];
         v.source = audioKit->loop->audio.get(); v.position = s.start; v.end = s.end; v.fades = true;
-        v.output = audioKit->pads[(size_t) s.pad].output;
     }
     v.step = audioKit->loop->sampleRate / hostRate;
     startVoice (v);
@@ -381,11 +398,7 @@ void Processor::renderVoices (AudioBuffer<float>& out, int start, int count)
         const int length = src.getNumSamples(), channels = src.getNumChannels();
         const double step = v.step * bend, fade = v.fades ? v.step * hostRate * 0.004 : 0.0;
         const float* in[2] = { src.getReadPointer (0), src.getReadPointer (channels > 1 ? 1 : 0) };
-        // A separate output the host has switched off falls back to the main one.
-        auto* bus = getBus (false, v.output);
-        const bool usable = bus != nullptr && bus->isEnabled();
-        const int firstChannel = usable ? getChannelIndexInProcessBlockBuffer (false, v.output, 0) : 0;
-        const int outChannels = jmin (2, usable ? bus->getNumberOfChannels() : getMainBusNumOutputChannels(), out.getNumChannels() - firstChannel);
+        const int outChannels = jmin (2, out.getNumChannels());
         bool done = false;
         for (int i = 0; i < count; ++i)
         {
@@ -397,7 +410,7 @@ void Processor::renderVoices (AudioBuffer<float>& out, int start, int count)
             {
                 auto at = [&] (int p) { return p >= 0 && p < length ? in[ch][p] : 0.0f; };
                 const float a = at (k - 1), b = at (k), c = at (k + 1), d = at (k + 2);
-                out.addSample (firstChannel + ch, start + i, g * (b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)))));
+                out.addSample (ch, start + i, g * (b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)))));
             }
             v.position += step;
             if (v.releaseStep > 0.0f && (v.release -= v.releaseStep) <= 0.0f) { done = true; break; }
@@ -452,7 +465,6 @@ void Processor::getStateInformation (MemoryBlock& block)
     state.setProperty ("version", 1, nullptr);
     state.setProperty ("sensitivity", sensitivity.load(), nullptr);
     state.setProperty ("grouping", grouping.load(), nullptr);
-    state.setProperty ("separateOutputs", separateOutputs.load(), nullptr);
     state.setProperty ("width", editorSize.x, nullptr);
     state.setProperty ("height", editorSize.y, nullptr);
     state.appendChild (params.copyState(), nullptr);
@@ -467,7 +479,6 @@ void Processor::setStateInformation (const void* data, int size)
     if (! state.hasType ("DRUMLOOPSPLITTER")) return;
     sensitivity = jlimit (0.0f, 1.0f, (float) state.getProperty ("sensitivity", 0.5f));
     grouping = jlimit (0.0f, 1.0f, (float) state.getProperty ("grouping", 0.5f));
-    separateOutputs = (bool) state.getProperty ("separateOutputs", false);
     editorSize = { jlimit (640, 4000, (int) state.getProperty ("width", 1000)), jlimit (440, 3000, (int) state.getProperty ("height", 680)) };
     if (auto p = state.getChildWithName ("PARAMS"); p.isValid()) params.replaceState (p);
     ++generation;                                           // drops an analysis that is still running

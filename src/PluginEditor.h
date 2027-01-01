@@ -138,7 +138,7 @@ private:
     int px (float v) const { return juce::roundToInt (v * look.scale); }
 
     juce::TextButton open { "Open" }, play { "Play loop" }, exportAll { "Export all" }, drums { "Drums" }, slices { "Slices" }, gate { "Gate" };
-    juce::TextButton previousHit { "<" }, nextHit { ">" }, reverse { "Reverse" }, rename { "Rename" }, separate { "Separate outs" }, output { "Main" }, lowOrder, highOrder;
+    juce::TextButton previousHit { "<" }, nextHit { ">" }, reverse { "Reverse" }, rename { "Rename" }, lowOrder, highOrder;
     Knob sensitivity, grouping, volume, padGain, padPunch, padPitch, padLength, padLowCut, padHighCut;
     DragTile midiTile, allTile, padTile;
     WaveView wave { *this };

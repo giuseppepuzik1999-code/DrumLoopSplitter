@@ -134,9 +134,26 @@ AudioPtr Kit::renderSlice (int index) const
     return out;
 }
 
-void Kit::routeSeparately (bool separate)
+void Pad::setHits (std::vector<int> newHits, int chosenSlice, int bestSlice)
 {
-    for (size_t i = 0; i < pads.size(); ++i) pads[i].output = separate && (int) i + 1 < numOutputs ? (int) i + 1 : 0;
+    hits = std::move (newHits);
+    std::sort (hits.begin(), hits.end());
+    auto find = [this] (int s) { const auto i = std::find (hits.begin(), hits.end(), s); return i != hits.end() ? (int) (i - hits.begin()) : 0; };
+    best = find (bestSlice);
+    chosen = std::find (hits.begin(), hits.end(), chosenSlice) != hits.end() ? find (chosenSlice) : best;
+}
+
+String Kit::hitName (int pad, int hit) const
+{
+    const auto& p = pads[(size_t) pad];
+    return p.isolated != nullptr || p.hits.size() < 2 ? p.name : p.name + " - Hit " + String (hit + 1);
+}
+
+String Kit::sliceName (int slice) const
+{
+    const int pad = slices[(size_t) slice].pad;
+    const auto& hits = pads[(size_t) pad].hits;
+    return hitName (pad, (int) (std::find (hits.begin(), hits.end(), slice) - hits.begin()));
 }
 
 void Kit::renderPad (int index)
@@ -145,6 +162,11 @@ void Kit::renderPad (int index)
     if (pad.hits.empty()) { pad.rendered = std::make_shared<AudioBuffer<float>> (1, 1); return; }
     pad.chosen = jlimit (0, (int) pad.hits.size() - 1, pad.chosen);
     AudioPtr source = pad.isolated != nullptr ? pad.isolated : renderSlice (pad.hits[(size_t) pad.chosen]);
+    if (pad.gainDb == 0.0f && pad.semitones == 0.0f && pad.length >= 0.999f && ! pad.reverse && pad.punch == 0.0f && pad.lowCut <= Pad::lowCutOff && pad.highCut >= Pad::highCutOff)
+    {
+        pad.rendered = source;                             // untouched, so identical to the slice itself
+        return;
+    }
     if (pad.punch != 0.0f)
     {
         auto shaped = std::make_shared<AudioBuffer<float>> (*source);
@@ -185,7 +207,7 @@ Kit::Ptr Kit::fromResult (LoopPtr loop, const dls::Result& result, const Kit* pr
     for (auto& g : result.groups)
     {
         Pad p;
-        p.name = g.name; p.classes = g.classes; p.hits = g.hits; p.removed = g.removed; p.confidence = g.confidence;
+        p.name = g.name; p.classes = g.classes; if (! g.hits.empty()) p.setHits (g.hits, g.hits.front(), g.hits.front()); p.removed = g.removed; p.confidence = g.confidence;
         if (! g.isolated.empty())
         {
             AudioBuffer<float> b ((int) g.isolated.size(), (int) g.isolated[0].size());
@@ -215,7 +237,7 @@ Kit::Ptr Kit::fromResult (LoopPtr loop, const dls::Result& result, const Kit* pr
             if (best < 0) continue;
             taken[(size_t) best] = true;
             auto& p = kit->pads[(size_t) best];
-            p.gainDb = old.gainDb; p.semitones = old.semitones; p.length = old.length; p.reverse = old.reverse; p.output = old.output; p.punch = old.punch;
+            p.gainDb = old.gainDb; p.semitones = old.semitones; p.length = old.length; p.reverse = old.reverse; p.punch = old.punch;
             p.lowCut = old.lowCut; p.highCut = old.highCut; p.lowOrder = old.lowOrder; p.highOrder = old.highOrder;
             if (old.renamed) { p.name = old.name; p.renamed = true; }
             const int start = previous->slices[(size_t) old.hits[(size_t) old.chosen]].start;
@@ -247,13 +269,12 @@ ValueTree Kit::toTree() const
         ValueTree c ("PAD");
         c.setProperty ("name", p.name, nullptr);           c.setProperty ("renamed", p.renamed, nullptr);
         c.setProperty ("classes", join (p.classes), nullptr); c.setProperty ("removed", join (p.removed), nullptr);
-        c.setProperty ("hits", join (p.hits), nullptr);    c.setProperty ("chosen", p.chosen, nullptr);
+        c.setProperty ("hits", join (p.hits), nullptr);    c.setProperty ("chosen", p.chosen, nullptr); c.setProperty ("best", p.best, nullptr);
         c.setProperty ("gain", p.gainDb, nullptr);         c.setProperty ("pitch", p.semitones, nullptr);
         c.setProperty ("length", p.length, nullptr);       c.setProperty ("reverse", p.reverse, nullptr);
         c.setProperty ("punch", p.punch, nullptr);
         c.setProperty ("lowCut", p.lowCut, nullptr);       c.setProperty ("lowOrder", p.lowOrder, nullptr);
         c.setProperty ("highCut", p.highCut, nullptr);     c.setProperty ("highOrder", p.highOrder, nullptr);
-        c.setProperty ("output", p.output, nullptr);
         c.setProperty ("confidence", p.confidence, nullptr);
         if (p.isolated != nullptr) c.setProperty ("isolated", var (p.isolatedFlac), nullptr);
         t.appendChild (c, nullptr);
@@ -291,7 +312,9 @@ Kit::Ptr Kit::fromTree (const ValueTree& t)
         p.punch = jlimit (-1.0f, 1.0f, (float) c["punch"]);
         p.lowCut = jlimit (Pad::lowCutOff, Pad::highCutOff, (float) c.getProperty ("lowCut", Pad::lowCutOff)); p.lowOrder = jlimit (1, 8, (int) c.getProperty ("lowOrder", 2));
         p.highCut = jlimit (Pad::lowCutOff, Pad::highCutOff, (float) c.getProperty ("highCut", Pad::highCutOff)); p.highOrder = jlimit (1, 8, (int) c.getProperty ("highOrder", 2));
-        p.output = jlimit (0, numOutputs - 1, (int) c["output"]);
+        // The first version stored the hits best first and had no "best".
+        const auto at = [&p] (int i) { return isPositiveAndBelow (i, (int) p.hits.size()) ? p.hits[(size_t) i] : -1; };
+        p.setHits (p.hits, at (p.chosen), at (c["best"]));
         if (auto* iso = c["isolated"].getBinaryData())
         {
             AudioBuffer<float> b; double r = 0;

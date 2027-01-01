@@ -41,6 +41,12 @@ if(NOT MSVC)
     target_compile_options(DrumLoopSplitter PRIVATE -Wall -Wextra)
 endif()
 
+# Loads the built VST3 the way a DAW does and reads the piano roll names back.
+juce_add_console_app(DlsHostCheck PRODUCT_NAME "DlsHostCheck")
+target_sources(DlsHostCheck PRIVATE tools/check/Host.cpp)
+target_compile_definitions(DlsHostCheck PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(DlsHostCheck PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+
 # Headless helper: runs the self test and renders the real editor to a PNG.
 juce_add_console_app(DlsCheck PRODUCT_NAME "DlsCheck")
 target_sources(DlsCheck PRIVATE tools/check/Main.cpp)

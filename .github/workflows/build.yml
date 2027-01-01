@@ -13,17 +13,21 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     env:
-      VERSION: 0.1.${{ github.run_number }}
+      VERSION: 0.2.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DDLS_VERSION=${{ env.VERSION }}"
       - name: Build
-        run: cmake --build build --config Release --target DrumLoopSplitter_VST3 DlsCheck --parallel
+        run: cmake --build build --config Release --target DrumLoopSplitter_VST3 DlsCheck DlsHostCheck --parallel
       - name: Self test and screenshots
         run: |
           $exe = Get-ChildItem build -Recurse -Filter DlsCheck.exe | Select-Object -First 1
           & $exe.FullName tools/check/demo-loop.wav shots
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $hostCheck = Get-ChildItem build -Recurse -Filter DlsHostCheck.exe | Select-Object -First 1
+          $vst = Get-ChildItem build -Recurse -Directory -Filter "Drum Loop Splitter.vst3" | Select-Object -First 1
+          & $hostCheck.FullName $vst.FullName shots/state.bin
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Validate the VST3 (pluginval)
         run: |
