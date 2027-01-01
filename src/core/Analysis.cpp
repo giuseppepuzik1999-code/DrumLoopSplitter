@@ -275,7 +275,17 @@ std::vector<int> detectOnsets (const std::vector<float>& mono, double sr, float 
         // The flux peaks while the hit slides into the window; its middle is a good first guess.
         const int p = refineOnset (mono, sr, (f - lead) * hop + an.window * 3 / 4);
         if (len - p < (int) (sr * 0.02)) continue;
-        if (out.empty() || p - out.back() > gap) out.push_back (p);
+        if (! out.empty() && p - out.back() <= gap) continue;
+        // Noise in a decaying tail wobbles too: a real hit makes at least one wide region clearly louder.
+        float before[bands], after[bands], rise = -100.0f;
+        an.frame (mono, p - an.window, before); an.frame (mono, p, after);
+        for (int r = 0; r < 4; ++r)
+        {
+            float a = 1.0e-9f, b = 1.0e-9f;
+            for (int k = r * 8; k < r * 8 + 8; ++k) { b += std::pow (10.0f, before[k] * 0.1f); a += std::pow (10.0f, after[k] * 0.1f); }
+            if (10.0f * std::log10 (a) > top - 60.0f) rise = std::max (rise, 10.0f * std::log10 (a / b));
+        }
+        if (rise >= 3.0f * (1.5f - s)) out.push_back (p);
     }
     return out;
 }
@@ -441,7 +451,7 @@ Result analyseAt (const Channels& audio, double sr, std::vector<int> onsets, con
         exclusive ({ Snare, Clap, Rim });
         exclusive ({ Tom, Perc });
         const int top = (int) (std::max_element (p.begin(), p.end()) - p.begin());
-        for (int k = 0; k < NumClasses; ++k) if (k == top || p[(size_t) k] > 0.5f) g.classes.push_back (k);
+        for (int k = 0; k < NumClasses; ++k) if (k == top || p[(size_t) k] > 0.6f) g.classes.push_back (k);
         g.confidence = p[(size_t) top];
         g.hits = c;
         std::sort (g.hits.begin(), g.hits.end(), [&] (int a, int b) { const float qa = quality (a), qb = quality (b); return qa != qb ? qa > qb : a < b; });

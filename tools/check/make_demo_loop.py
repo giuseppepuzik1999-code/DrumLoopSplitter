@@ -13,6 +13,7 @@ def tom():   x = t(.35); return .8 * np.sin(2 * np.pi * (118 * x + 1.6 * (1 - np
 K, S, C, H, O, T = kick(), snare(), clap(), hat(70, .1), hat(11, .35), tom()
 step = SR * 60 / 120 / 4; out = np.zeros(int(step * 32) + SR)
 def put(x, steps, g):
+    x = x * np.minimum(1, np.arange(len(x))[::-1] / (SR * .05))   # no click at the end
     for s in steps: i = int(s * step); out[i:i + len(x)] += x * g
 put(K, [0, 7, 10, 16, 23, 26], .9); put(S, [4, 20], .85); put(C, [12, 28], .8)
 put(H, [2, 6, 8, 9, 14, 18, 22, 24, 25], .45); put(H, [0, 16], .3); put(O, [15], .4); put(T, [29, 30, 31], .7)

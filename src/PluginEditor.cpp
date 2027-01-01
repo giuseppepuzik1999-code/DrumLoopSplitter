@@ -31,6 +31,13 @@ void drawWave (Graphics& g, const AudioBuffer<float>& audio, Rectangle<float> r,
     g.fillRectList (bars);
 }
 
+String shortName (const Pad& p)
+{
+    static const char* codes[] = { "K", "S", "CP", "HH", "OH", "T", "CR", "RD", "RS", "P", "SH" };
+    StringArray a; for (int c : p.classes) a.add (codes[c]);
+    return a.joinIntoString ("+");
+}
+
 String outputName (int output) { return output == 0 ? "Main" : "Out " + String (output + 1); }
 }
 
@@ -207,11 +214,13 @@ void WaveView::paint (Graphics& g)
         const bool hot = (int) i == hoverMarker || (int) i == dragMarker;
         g.setColour (hot ? text : colour.withAlpha (0.8f));
         g.fillRect (x, 0.0f, hot ? 2.0f * u : 1.0f * u, (float) getHeight());
-        const auto& name = k.pads[(size_t) s.pad].name;
-        if (width > 30 * u)
+        auto name = k.pads[(size_t) s.pad].name;
+        auto fits = [&] { return GlyphArrangement::getStringWidth (g.getCurrentFont(), name) + 13 * u < width; };
+        if (! fits()) name = shortName (k.pads[(size_t) s.pad]);
+        if (fits())
         {
             const float wanted = GlyphArrangement::getStringWidth (g.getCurrentFont(), name) + 8 * u;
-            const Rectangle<float> tag (x + 3 * u, 4 * u, jmin (width - 5 * u, wanted), 15 * u);
+            const Rectangle<float> tag (x + 3 * u, 4 * u, wanted, 15 * u);
             g.setColour (panel.withAlpha (0.85f)); g.fillRoundedRectangle (tag, 3 * u);
             g.setColour (colour); g.drawText (name, tag.reduced (4 * u, 0), Justification::centredLeft, true);
         }
