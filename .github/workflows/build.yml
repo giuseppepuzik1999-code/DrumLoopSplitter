@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     env:
-      VERSION: 0.2.${{ github.run_number }}
+      VERSION: 0.3.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
       - name: Configure
@@ -59,4 +59,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$env:VERSION" dist/DrumLoopSplitter-Setup.exe dist/DrumLoopSplitter-Windows.zip dist/screenshot.png --target $env:GITHUB_SHA --title "Drum Loop Splitter $env:VERSION" --generate-notes
+          gh release create "v$env:VERSION" dist/DrumLoopSplitter-Setup.exe dist/DrumLoopSplitter-Windows.zip dist/screenshot.png dist/browser.png --target $env:GITHUB_SHA --title "Drum Loop Splitter $env:VERSION" --generate-notes

@@ -29,7 +29,16 @@ juce_add_plugin(DrumLoopSplitter
 juce_add_binary_data(DlsAssets SOURCES assets/Inter-Regular.ttf assets/Inter-SemiBold.ttf)
 
 target_sources(DrumLoopSplitter PRIVATE
-    src/core/Analysis.cpp src/Kit.cpp src/PluginProcessor.cpp src/PluginEditor.cpp)
+    src/core/Analysis.cpp src/Kit.cpp src/PluginProcessor.cpp src/PluginEditor.cpp src/LoopBrowser.cpp)
+if(WIN32)
+    # Microsoft's browser component, for the Looperman page. Linked statically, so no extra DLL ships.
+    include(FetchContent)
+    FetchContent_Declare(webview2 URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
+        URL_HASH SHA256=a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b DOWNLOAD_NAME webview2.zip)
+    FetchContent_MakeAvailable(webview2)
+    target_include_directories(DrumLoopSplitter PRIVATE ${webview2_SOURCE_DIR}/build/native/include)
+    target_link_libraries(DrumLoopSplitter PUBLIC ${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib version.lib)
+endif()
 target_include_directories(DrumLoopSplitter PUBLIC src)
 target_compile_definitions(DrumLoopSplitter PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_USE_MP3AUDIOFORMAT=1
@@ -49,7 +58,7 @@ target_link_libraries(DlsHostCheck PRIVATE juce::juce_audio_processors juce::juc
 
 # Headless helper: runs the self test and renders the real editor to a PNG.
 juce_add_console_app(DlsCheck PRODUCT_NAME "DlsCheck")
-target_sources(DlsCheck PRIVATE tools/check/Main.cpp)
+target_sources(DlsCheck PRIVATE tools/check/Main.cpp tools/check/Browser.cpp)
 target_include_directories(DlsCheck PRIVATE src $<TARGET_PROPERTY:DrumLoopSplitter,INCLUDE_DIRECTORIES>)
 target_compile_definitions(DlsCheck PRIVATE $<TARGET_PROPERTY:DrumLoopSplitter,COMPILE_DEFINITIONS>)
 target_link_libraries(DlsCheck PRIVATE DrumLoopSplitter DlsAssets)
