@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include <iostream>
 using namespace juce;
+bool checkBrowser (const File& loop, const File& out);
 
 static int failures = 0;
 static void check (bool ok, const String& what) { std::cout << (ok ? "ok    " : "FAIL  ") << what << std::endl; failures += ! ok; }
@@ -94,11 +95,13 @@ int main (int argc, char** argv)
     check (level (play (q, { 60 }), 0) > 0.001f, "slices are playable");
     q.toggleLoop(); play (q, {}, 4); check (q.isLoopPlaying(), "original loop plays"); q.toggleLoop(); play (q, {}, 4); check (! q.isLoopPlaying(), "and stops");
 
+    screenshot (p, out.getChildFile ("browser-layout.png"), 1000, 680, [] (Editor& e) { e.showBrowser (true); });
     p.loadBlocking (loop);
     screenshot (p, out.getChildFile ("screenshot.png"), 1000, 680);
     screenshot (p, out.getChildFile ("small.png"), 640, 440);
     screenshot (p, out.getChildFile ("large.png"), 1700, 900);
     p.setMode (Processor::Slices); screenshot (p, out.getChildFile ("slices.png"), 1000, 680, [] (Editor& e) { e.selectSlice (2); });
+    check (checkBrowser (loop, out), "a download in the built-in browser becomes the loop");
     std::cout << (failures == 0 ? "All checks passed" : String (failures) + " checks failed") << std::endl;
     return failures == 0 ? 0 : 1;
 }

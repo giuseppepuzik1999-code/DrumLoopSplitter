@@ -372,7 +372,7 @@ Editor::Editor (Processor& p)
       volumeAttachment (p.params, "gain", volume.slider), gateAttachment (p.params, "gate", gate)
 {
     setLookAndFeel (&look); tooltips.setLookAndFeel (&look);
-    for (auto* b : { &open, &play, &exportAll, &drums, &slices, &gate, &previousHit, &nextHit, &reverse, &rename, &lowOrder, &highOrder }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (auto* b : { &open, &browse, &play, &exportAll, &drums, &slices, &gate, &previousHit, &nextHit, &reverse, &rename, &lowOrder, &highOrder }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
     for (auto* c : std::initializer_list<Component*> { &sensitivity, &grouping, &volume, &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &midiTile, &allTile, &padTile, &wave, &viewport }) addAndMakeVisible (c);
     viewport.setViewedComponent (&grid, false); viewport.setScrollBarsShown (true, false);
     gate.setClickingTogglesState (true);
@@ -390,6 +390,9 @@ Editor::Editor (Processor& p)
     padPunch.slider.setTooltip ("Right makes the attack louder, left makes it softer. Timing adapts to the drum.");
     previousHit.setTooltip ("Use another hit of this drum"); nextHit.setTooltip ("Use another hit of this drum");
 
+    browse.setTooltip ("Find loops on looperman.com and load them straight into the plugin");
+    browse.setVisible (LoopBrowser::isSupported());
+    browse.onClick = [this] { showBrowser (! isBrowserOpen()); };
     open.onClick = [this] { chooseFile(); };
     play.onClick = [this] { processor.toggleLoop(); };
     exportAll.onClick = [this]
@@ -593,7 +596,7 @@ void Editor::resized()
     header = r.removeFromTop (px (40));
     auto h = header.reduced (0, px (5));
     auto right = [&] (Component& c, int w) { c.setBounds (h.removeFromRight (px ((float) w))); h.removeFromRight (px (6)); };
-    right (allTile, 84); right (midiTile, 92); right (exportAll, 84); right (play, 84); right (open, 64);
+    right (allTile, 84); right (midiTile, 92); right (exportAll, 84); right (play, 84); right (open, 64); if (LoopBrowser::isSupported()) right (browse, 92);
     header = h;
     r.removeFromTop (px (6));
 
@@ -627,6 +630,27 @@ void Editor::resized()
 
     viewport.setBounds (r); viewport.setScrollBarThickness (px (9));
     layoutPads();
+    if (browser != nullptr)
+    {
+        browser->setScale (look.scale);
+        browser->setBounds (getLocalBounds().withTop (wave.getY()).reduced (px (14), 0).withTrimmedBottom (px (16)));   // the resize corner stays free
+    }
+}
+
+void Editor::showBrowser (bool shouldShow)
+{
+    if (shouldShow && browser == nullptr)
+    {
+        browser = std::make_unique<LoopBrowser> (Processor::exportRoot().getChildFile ("Looperman"));
+        browser->font = [this] (float h, bool b) { return look.font (h, b); };
+        browser->onClose = [this] { showBrowser (false); };
+        browser->onDownloaded = [this] (File f) { showBrowser (false); processor.load (f); };
+        addChildComponent (*browser);
+        resized();
+    }
+    if (browser != nullptr) { browser->setVisible (shouldShow); if (shouldShow) browser->toFront (false); }
+    browse.setToggleState (shouldShow, dontSendNotification);
+    repaint();
 }
 
 void Editor::layoutPads()
@@ -677,6 +701,7 @@ void Editor::paint (Graphics& g)
 
 void Editor::paintOverChildren (Graphics& g)
 {
+    if (isBrowserOpen()) return;
     const float u = look.scale;
     if (kit == nullptr || dropHover)
     {

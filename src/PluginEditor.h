@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "LoopBrowser.h"
 
 juce::Colour drumColour (int drumClass);
 
@@ -122,6 +123,8 @@ public:
     void sliceMenu (int);
     void dragFilesOut (const juce::StringArray&, juce::Component*);
     void chooseFile();
+    void showBrowser (bool);
+    bool isBrowserOpen() const { return browser != nullptr && browser->isVisible(); }
     void say (const juce::String&);
 
     Processor& processor;
@@ -137,7 +140,7 @@ private:
     void orderMenu (juce::TextButton&, int Pad::* order);
     int px (float v) const { return juce::roundToInt (v * look.scale); }
 
-    juce::TextButton open { "Open" }, play { "Play loop" }, exportAll { "Export all" }, drums { "Drums" }, slices { "Slices" }, gate { "Gate" };
+    juce::TextButton open { "Open" }, browse { "Looperman" }, play { "Play loop" }, exportAll { "Export all" }, drums { "Drums" }, slices { "Slices" }, gate { "Gate" };
     juce::TextButton previousHit { "<" }, nextHit { ">" }, reverse { "Reverse" }, rename { "Rename" }, lowOrder, highOrder;
     Knob sensitivity, grouping, volume, padGain, padPunch, padPitch, padLength, padLowCut, padHighCut;
     DragTile midiTile, allTile, padTile;
@@ -150,6 +153,7 @@ private:
     juce::AudioProcessorValueTreeState::SliderAttachment volumeAttachment;
     juce::AudioProcessorValueTreeState::ButtonAttachment gateAttachment;
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<LoopBrowser> browser;              // made on first use, then kept with its page
     juce::TooltipWindow tooltips { this, 600 };
     LoopPtr shownLoop; int shownMode = -1;
     bool dropHover = false, draggingOut = false;
