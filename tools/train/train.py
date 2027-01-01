@@ -33,7 +33,7 @@ def fit(mode, out):
         B = X[:, :-1].reshape(-1, fr, bn); B = np.where(B <= -1.49, B, B + e[:, None] + rng.normal(0, .06, B.shape))
         B = np.maximum(B - B[:, 1:].max((1, 2))[:, None, None] + 1.5, -1.5)
         if ep == 9: m.learning_rate_init = 2e-4; m._optimizer.learning_rate_init = 2e-4; m._optimizer.learning_rate = 2e-4
-        m.partial_fit(np.concatenate([B.reshape(len(X), -1), X[:, -1:]], 1).astype(np.float32), Y)
+        (m.partial_fit if ep else m.fit)(np.concatenate([B.reshape(len(X), -1), X[:, -1:]], 1).astype(np.float32), Y)
     if mode == "eval":
         P = m.predict_proba(Xt) > 0.5; p, r, f, s = precision_recall_fscore_support(Yt > 0.5, P, zero_division=0, average=None)
         for c, *v in zip(CLASSES, p, r, f, s): print("%-10s P %.2f R %.2f F %.2f n %d" % (c, *v))

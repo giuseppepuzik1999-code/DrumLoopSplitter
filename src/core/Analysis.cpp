@@ -258,6 +258,8 @@ std::vector<int> detectOnsets (const std::vector<float>& mono, double sr, float 
     const float strong = sorted[(size_t) ((double) (sorted.size() - 1) * 0.985)];
     const int reach = std::max (1, (int) (0.024 * sr) / hop), around = std::max (4, (int) (0.10 * sr) / hop);
 
+    // Flams and the bursts of a clap belong to one hit, unless the user asks for more detail.
+    const int gap = (int) (sr * (0.022 + 0.046 * (1.0 - std::max (0.5f, s))));
     std::vector<int> out;
     for (int f = lag; f < frames; ++f)
     {
@@ -273,7 +275,7 @@ std::vector<int> detectOnsets (const std::vector<float>& mono, double sr, float 
         // The flux peaks while the hit slides into the window; its middle is a good first guess.
         const int p = refineOnset (mono, sr, (f - lead) * hop + an.window * 3 / 4);
         if (len - p < (int) (sr * 0.02)) continue;
-        if (out.empty() || p - out.back() > (int) (sr * 0.022)) out.push_back (p);
+        if (out.empty() || p - out.back() > gap) out.push_back (p);
     }
     return out;
 }

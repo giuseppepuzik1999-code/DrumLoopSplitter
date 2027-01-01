@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DDLS_VERSION=${{ env.VERSION }}
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DDLS_VERSION=${{ env.VERSION }}"
       - name: Build
         run: cmake --build build --config Release --target DrumLoopSplitter_VST3 DlsCheck --parallel
       - name: Self test and screenshots
