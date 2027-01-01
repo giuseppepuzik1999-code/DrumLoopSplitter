@@ -61,6 +61,10 @@ int main (int argc, char** argv)
     auto crest = [&] { auto& r = *p.getKit()->pads[0].rendered; return r.getMagnitude (0, r.getNumSamples()) / jmax (1.0e-6f, r.getRMSLevel (0, 0, r.getNumSamples())); };
     const float normal = crest(); p.editPad (0, [] (Pad& x) { x.punch = 1; }); const float louder = crest(); p.editPad (0, [] (Pad& x) { x.punch = -1; }); const float softer = crest();
     std::cout << "  peak/RMS: soft " << softer << ", normal " << normal << ", punchy " << louder << "\n";
+    {
+        StepSlider s; s.setRange (-24, 24, 0.01); s.detent = 6;
+        check (s.snapValue (7.3, Slider::absoluteDrag) == 6 && s.snapValue (-10.2, Slider::absoluteDrag) == -12 && s.snapValue (22.1, Slider::absoluteDrag) == 24 && s.snapValue (3.5, Slider::notDragging) == 3.5, "pitch locks to steps of 6 semitones");
+    }
     check (louder > normal * 1.1f && softer < normal * 0.95f, "punch changes the transient both ways");
 
     // Filters: -3 dB at the cutoff, then 6 dB per octave and order.

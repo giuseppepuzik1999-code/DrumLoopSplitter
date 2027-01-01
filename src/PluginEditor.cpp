@@ -411,6 +411,8 @@ Editor::Editor (Processor& p)
     auto edit = [this] (std::function<void (Pad&)> f) { processor.editPad (selectedPad, f); };
     padGain.slider.onValueChange = [this, edit] { padGain.repaint(); edit ([v = (float) padGain.slider.getValue()] (Pad& x) { x.gainDb = v; }); };
     padPunch.slider.onValueChange = [this, edit] { padPunch.repaint(); edit ([v = (float) padPunch.slider.getValue()] (Pad& x) { x.punch = v; }); };
+    padPitch.slider.detent = 6;
+    padPitch.slider.setTooltip ("Locks to steps of 6 semitones. Hold Shift for single semitones, double-click for 0.");
     padPitch.slider.onValueChange = [this, edit] { padPitch.repaint(); edit ([v = (float) padPitch.slider.getValue()] (Pad& x) { x.semitones = v; }); };
     padLength.slider.onValueChange = [this, edit] { padLength.repaint(); edit ([v = (float) padLength.slider.getValue()] (Pad& x) { x.length = v; }); };
     padLowCut.slider.setSkewFactorFromMidPoint (640); padHighCut.slider.setSkewFactorFromMidPoint (640);

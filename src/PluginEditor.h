@@ -23,6 +23,33 @@ private:
     juce::Typeface::Ptr regular, semibold;
 };
 
+// A slider that can lock onto coarse steps when dragged or scrolled. Holding Shift uses whole units instead.
+class StepSlider final : public juce::Slider
+{
+public:
+    double detent = 0;                                   // 0 = no steps
+    static double step (double detent, bool fine) { return fine ? 1.0 : detent; }
+    double snapValue (double value, DragMode mode) override
+    {
+        if (detent <= 0 || mode == notDragging) return value;
+        const double s = step (detent, juce::ModifierKeys::currentModifiers.isShiftDown());
+        return std::round (value / s) * s;
+    }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (detent <= 0) { Slider::mouseWheelMove (e, w); return; }
+        const float amount = std::abs (w.deltaY) >= std::abs (w.deltaX) ? w.deltaY : -w.deltaX;   // Shift can turn the wheel sideways
+        if (! isEnabled() || w.isInertial || amount == 0.0f) return;
+        rolled = amount * rolled < 0 ? amount : rolled + amount;
+        if (std::abs (rolled) < 0.15f) return;           // trackpads send many tiny moves
+        rolled = 0;
+        const double s = step (detent, e.mods.isShiftDown()), now = getValue() / s;
+        setValue ((amount > 0) != w.isReversed ? (std::floor (now + 1e-6) + 1) * s : (std::ceil (now - 1e-6) - 1) * s, juce::sendNotificationSync);
+    }
+private:
+    float rolled = 0;
+};
+
 // A slider with its caption on the left and its value on the right.
 class Knob final : public juce::Component
 {
@@ -30,7 +57,7 @@ public:
     Knob (Look&, juce::String caption, double lo, double hi, double step, double defaultValue, std::function<juce::String (double)> text);
     void resized() override;
     void paint (juce::Graphics&) override;
-    juce::Slider slider;
+    StepSlider slider;
 private:
     Look& look; juce::String caption; std::function<juce::String (double)> text;
 };
