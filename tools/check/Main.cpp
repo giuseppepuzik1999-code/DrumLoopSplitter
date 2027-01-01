@@ -1,4 +1,4 @@
-// Self test for the plugin as built: analysis, playing, outputs, export, state, and a screenshot of the real editor.
+// Self test for the plugin as built: analysis, playing, note names, export, state, and a screenshot of the real editor.
 #include "PluginEditor.h"
 #include <iostream>
 using namespace juce;
@@ -44,13 +44,18 @@ int main (int argc, char** argv)
     std::cout << "  " << kit->bpm << " BPM, " << kit->slices.size() << " hits\n";
     check (kit->pads.size() >= 2 && kit->slices.size() >= 4, "finds several drums");
 
-    check (p.getTotalNumOutputChannels() == 32, "16 stereo outputs");
-    auto a = play (p, { 60 });
-    check (level (a, 0) > 0.01f && level (a, 1) == 0.0f, "a drum plays on the main output");
-    p.setSeparateOutputs (true);
-    a = play (p, { 60 }); auto b = play (p, { 61 });
-    check (level (a, 0) == 0.0f && level (a, 1) > 0.01f && level (a, 2) == 0.0f, "separate outputs: drum 1 only on output 2");
-    check (level (b, 1) == 0.0f && level (b, 2) > 0.01f, "separate outputs: drum 2 only on output 3");
+    const auto a = play (p, { 60 });
+    check (p.getTotalNumOutputChannels() == 2 && level (a, 0) > 0.01f, "a drum plays on the stereo output");
+    check (p.getNameForMidiNoteNumber (60, 1) == kit->pads[0].name && ! p.getNameForMidiNoteNumber (59, 1), "piano roll names: C5 is " + kit->pads[0].name);
+    check (std::is_sorted (kit->pads[0].hits.begin(), kit->pads[0].hits.end()), "hits are numbered in playing order");
+    {
+        StringArray names; for (int i = 0; i < (int) kit->slices.size(); ++i) names.addIfNotAlreadyThere (p.writeSlice (i).getFileName());
+        std::cout << "  " << names.joinIntoString (", ") << "\n";
+        check (names.size() == (int) kit->slices.size(), "every dragged hit has its own file name");
+        const auto first = p.writePad (0).getFileName(); p.editPad (0, [] (Pad& x) { x.chosen = (x.chosen + 1) % (int) x.hits.size(); });
+        check (p.writePad (0).getFileName() != first, "another hit of a drum gets another name: " + first + ", " + p.writePad (0).getFileName());
+        p.editPad (0, [] (Pad& x) { x.chosen = x.best; });
+    }
 
     auto crest = [&] { auto& r = *p.getKit()->pads[0].rendered; return r.getMagnitude (0, r.getNumSamples()) / jmax (1.0e-6f, r.getRMSLevel (0, 0, r.getNumSamples())); };
     const float normal = crest(); p.editPad (0, [] (Pad& x) { x.punch = 1; }); const float louder = crest(); p.editPad (0, [] (Pad& x) { x.punch = -1; }); const float softer = crest();
@@ -80,11 +85,12 @@ int main (int argc, char** argv)
     const auto mid = p.writeMidi(); MidiFile m; FileInputStream in (mid); check (in.openedOk() && m.readFrom (in) && m.getTrack (0)->getNumEvents() >= 8, "MIDI export");
 
     MemoryBlock state; p.getStateInformation (state);
+    { Processor fresh; fresh.loadBlocking (loop); MemoryBlock s; fresh.getStateInformation (s); out.getChildFile ("state.bin").replaceWithData (s.getData(), s.getSize()); }
     Processor q; q.setRateAndBufferSizeDetails (48000, 512); q.prepareToPlay (48000, 512); q.setStateInformation (state.getData(), (int) state.getSize());
     auto k2 = q.getKit(); auto k1 = p.getKit();
-    check (k2 != nullptr && k2->pads.size() == k1->pads.size() && k2->pads[0].name == "My drum" && k2->pads[0].punch == 0.35f && k2->pads[0].lowCut == 90.0f && k2->pads[0].lowOrder == 4 && k2->pads[0].output == 1 && q.hasSeparateOutputs(), "project state survives a reload");
-    if (k2 != nullptr) { const auto x = play (p, { 60 }), y = play (q, { 60 }); float d = 0; for (int i = 0; i < x.getNumSamples(); ++i) d = jmax (d, std::abs (x.getSample (2, i) - y.getSample (2, i))); check (d < 1.0e-3f, "and sounds the same"); }
-    q.setMode (Processor::Slices); q.setSeparateOutputs (false);
+    check (k2 != nullptr && k2->pads.size() == k1->pads.size() && k2->pads[0].name == "My drum" && k2->pads[0].punch == 0.35f && k2->pads[0].lowCut == 90.0f && k2->pads[0].lowOrder == 4, "project state survives a reload");
+    if (k2 != nullptr) { const auto x = play (p, { 60 }), y = play (q, { 60 }); float d = 0; for (int i = 0; i < x.getNumSamples(); ++i) d = jmax (d, std::abs (x.getSample (0, i) - y.getSample (0, i))); check (d < 1.0e-3f, "and sounds the same"); }
+    q.setMode (Processor::Slices); std::cout << "  slice names: " << q.getNameForMidiNoteNumber (60, 1).value_or ("-") << ", " << q.getNameForMidiNoteNumber (61, 1).value_or ("-") << "\n";
     check (level (play (q, { 60 }), 0) > 0.001f, "slices are playable");
     q.toggleLoop(); play (q, {}, 4); check (q.isLoopPlaying(), "original loop plays"); q.toggleLoop(); play (q, {}, 4); check (! q.isLoopPlaying(), "and stops");
 

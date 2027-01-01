@@ -38,7 +38,6 @@ String shortName (const Pad& p)
     return a.joinIntoString ("+");
 }
 
-String outputName (int output) { return output == 0 ? "Main" : "Out " + String (output + 1); }
 }
 
 Colour drumColour (int c)
@@ -299,10 +298,9 @@ void PadCard::paint (Graphics& g)
     auto bottom = r.removeFromBottom (14 * u);
     g.setFont (editor.look.font (11.5f)); g.setColour (dim);
     String info;
-    if (isSlice) info = String ((k.slices[(size_t) index].end - k.slices[(size_t) index].start) / k.loop->sampleRate, 2) + " s";
+    if (isSlice) info = (pad.hits.size() > 1 ? "Hit " + String (std::find (pad.hits.begin(), pad.hits.end(), index) - pad.hits.begin() + 1) + ", " : String()) + String ((k.slices[(size_t) index].end - k.slices[(size_t) index].start) / k.loop->sampleRate, 2) + " s";
     else if (pad.isolated != nullptr) info = "separated from " + String (dls::className (pad.removed.empty() ? -1 : pad.removed[0]));
     else info = String (pad.hits.size()) + (pad.hits.size() == 1 ? " hit" : " hits");
-    if (pad.output > 0) { g.setColour (accent); g.drawText (outputName (pad.output), bottom.removeFromRight (44 * u), Justification::centredRight); g.setColour (dim); }
     g.drawText (info, bottom, Justification::centredLeft, true);
 
     r = r.reduced (0, 3 * u);
@@ -374,7 +372,7 @@ Editor::Editor (Processor& p)
       volumeAttachment (p.params, "gain", volume.slider), gateAttachment (p.params, "gate", gate)
 {
     setLookAndFeel (&look); tooltips.setLookAndFeel (&look);
-    for (auto* b : { &open, &play, &exportAll, &drums, &slices, &gate, &separate, &previousHit, &nextHit, &reverse, &rename, &output, &lowOrder, &highOrder }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (auto* b : { &open, &play, &exportAll, &drums, &slices, &gate, &previousHit, &nextHit, &reverse, &rename, &lowOrder, &highOrder }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
     for (auto* c : std::initializer_list<Component*> { &sensitivity, &grouping, &volume, &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &midiTile, &allTile, &padTile, &wave, &viewport }) addAndMakeVisible (c);
     viewport.setViewedComponent (&grid, false); viewport.setScrollBarsShown (true, false);
     gate.setClickingTogglesState (true);
@@ -385,8 +383,6 @@ Editor::Editor (Processor& p)
     drums.setTooltip ("Keys play one sample per drum, starting at C5");
     slices.setTooltip ("Keys play every slice of the loop in order, starting at C5");
     gate.setTooltip ("On: a sound stops when the key is released. Off: it always plays to its end.");
-    separate.setTooltip ("Send every drum to its own output. In FL Studio open the plugin's wrapper settings (gear icon), go to Processing > Connections and click \"Auto map outputs\": each drum then gets its own mixer track.");
-    output.setTooltip ("Output of this drum, for its own mixer track");
     midiTile.setTooltip ("Drag onto the playlist or piano roll: the loop's rhythm as notes");
     allTile.setTooltip ("Drag every drum sample out at once");
     sensitivity.slider.setTooltip ("Higher finds quieter hits. Starts over from automatic slice markers.");
@@ -404,12 +400,6 @@ Editor::Editor (Processor& p)
     };
     drums.onClick = [this] { processor.setMode (Processor::Drums); refresh(); };
     slices.onClick = [this] { processor.setMode (Processor::Slices); refresh(); };
-    separate.onClick = [this]
-    {
-        const bool on = ! processor.hasSeparateOutputs();
-        processor.setSeparateOutputs (on);
-        if (on) say ("Now click \"Auto map outputs\" in FL's wrapper settings (Processing)");
-    };
     sensitivity.slider.setValue (processor.sensitivity, dontSendNotification);
     grouping.slider.setValue (processor.grouping, dontSendNotification);
     sensitivity.slider.onValueChange = [this] { sensitivity.repaint(); processor.sensitivity = (float) sensitivity.slider.getValue(); processor.reslice (false); };
@@ -430,14 +420,6 @@ Editor::Editor (Processor& p)
     auto step = [this, edit] (int d) { edit ([d] (Pad& x) { const int n = (int) x.hits.size(); if (n > 0) x.chosen = (x.chosen + d + n) % n; }); if (processor.getMode() == Processor::Drums) processor.audition (selectedPad); };
     previousHit.onClick = [step] { step (-1); }; nextHit.onClick = [step] { step (1); };
     rename.onClick = [this] { renamePad (selectedPad); };
-    output.onClick = [this, edit]
-    {
-        PopupMenu m; m.setLookAndFeel (&look);
-        for (int i = 0; i < Kit::numOutputs; ++i)
-            m.addItem (outputName (i), true, kit != nullptr && selectedPad < (int) kit->pads.size() && kit->pads[(size_t) selectedPad].output == i, [edit, i] { edit ([i] (Pad& x) { x.output = i; }); });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (output).withParentComponent (this));
-    };
-
     nameEditor.setSelectAllWhenFocused (true);
     nameEditor.onReturnKey = [this]
     {
@@ -482,7 +464,6 @@ void Editor::refresh()
     if (! grouping.slider.isMouseButtonDown()) { grouping.slider.setValue (processor.grouping, dontSendNotification); grouping.repaint(); }
     drums.setToggleState (mode == Processor::Drums, dontSendNotification);
     slices.setToggleState (mode == Processor::Slices, dontSendNotification);
-    separate.setToggleState (processor.hasSeparateOutputs(), dontSendNotification);
 
     const size_t count = kit == nullptr ? 0 : mode == Processor::Slices ? kit->slices.size() : kit->pads.size();
     while (cards.size() > count) cards.pop_back();
@@ -493,7 +474,7 @@ void Editor::refresh()
         grid.addAndMakeVisible (*cards.back());
     }
     for (auto* c : std::initializer_list<Component*> { &play, &exportAll, &midiTile, &allTile, &sensitivity, &grouping }) c->setEnabled (kit != nullptr);
-    for (auto* c : std::initializer_list<Component*> { &drums, &slices, &gate, &separate, &sensitivity, &grouping, &volume, &viewport }) c->setVisible (kit != nullptr);
+    for (auto* c : std::initializer_list<Component*> { &drums, &slices, &gate, &sensitivity, &grouping, &volume, &viewport }) c->setVisible (kit != nullptr);
     wave.kitChanged (newLoop);
     updateInspector(); layoutPads(); repaint();
 }
@@ -501,14 +482,13 @@ void Editor::refresh()
 void Editor::updateInspector()
 {
     const bool has = kit != nullptr && isPositiveAndBelow (selectedPad, (int) kit->pads.size());
-    for (auto* c : std::initializer_list<Component*> { &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &reverse, &rename, &previousHit, &nextHit, &padTile, &output, &lowOrder, &highOrder }) c->setVisible (has);
+    for (auto* c : std::initializer_list<Component*> { &padGain, &padPunch, &padPitch, &padLength, &padLowCut, &padHighCut, &reverse, &rename, &previousHit, &nextHit, &padTile, &lowOrder, &highOrder }) c->setVisible (has);
     if (! has) return;
     const auto& p = kit->pads[(size_t) selectedPad];
     auto set = [] (Knob& k, double v) { if (! k.slider.isMouseButtonDown()) k.slider.setValue (v, dontSendNotification); k.repaint(); };
     set (padGain, p.gainDb); set (padPunch, p.punch); set (padPitch, p.semitones); set (padLength, p.length); set (padLowCut, p.lowCut); set (padHighCut, p.highCut);
     lowOrder.setButtonText (slope (p.lowOrder)); highOrder.setButtonText (slope (p.highOrder));
     reverse.setToggleState (p.reverse, dontSendNotification);
-    output.setButtonText (outputName (p.output));
     const bool choice = p.hits.size() > 1 && p.isolated == nullptr;
     const bool drumMode = processor.getMode() == Processor::Drums;   // slices always play the untouched loop
     previousHit.setEnabled (choice && drumMode); nextHit.setEnabled (choice && drumMode); reverse.setEnabled (drumMode); lowOrder.setEnabled (drumMode); highOrder.setEnabled (drumMode);
@@ -537,14 +517,12 @@ void Editor::renamePad (int i)
 
 void Editor::padMenu (int i)
 {
-    PopupMenu m, type, merge, out; m.setLookAndFeel (&look);
+    PopupMenu m, type, merge; m.setLookAndFeel (&look);
     for (int c = 0; c < dls::NumClasses; ++c)
         type.addItem (dls::className (c), [this, i, c] { processor.editPad (i, [c] (Pad& p) { p.classes = { c }; p.name = dls::className (c); p.renamed = true; }); });
     for (int k = 0; k < (int) kit->pads.size(); ++k) if (k != i) merge.addItem (kit->pads[(size_t) k].name, [this, i, k] { processor.mergePads (i, k); });
-    for (int k = 0; k < Kit::numOutputs; ++k) out.addItem (outputName (k), true, kit->pads[(size_t) i].output == k, [this, i, k] { processor.editPad (i, [k] (Pad& p) { p.output = k; }); });
     m.addItem ("Rename", [this, i] { renamePad (i); });
     m.addSubMenu ("This is a", type);
-    m.addSubMenu ("Output", out);
     m.addSubMenu ("Merge into", merge, kit->pads.size() > 1);
     m.addSeparator();
     m.addItem ("Save and show file", [this, i] { const auto f = processor.writePad (i); if (f != File()) f.revealToUser(); });
@@ -628,7 +606,7 @@ void Editor::resized()
     left.removeFromTop (px (6));
     rename.setBounds (left.removeFromLeft (left.getWidth() / 2 - px (2))); left.removeFromLeft (px (4)); reverse.setBounds (left);
     auto side = in.removeFromRight (px (112)); in.removeFromRight (px (14));
-    padTile.setBounds (side.removeFromBottom (px (48))); side.removeFromBottom (px (6)); output.setBounds (side);
+    padTile.setBounds (side);
     auto upper = in.removeFromTop (in.getHeight() / 2);
     const int knob = (upper.getWidth() - 3 * px (12)) / 4;
     for (auto* k : { &padGain, &padPunch, &padPitch, &padLength }) { k->setBounds (upper.removeFromLeft (knob)); upper.removeFromLeft (px (12)); }
@@ -643,7 +621,6 @@ void Editor::resized()
     auto toggles = s.removeFromLeft (px (136)).reduced (0, px (6));
     drums.setBounds (toggles.removeFromLeft (px (66))); toggles.removeFromLeft (px (4)); slices.setBounds (toggles);
     s.removeFromLeft (px (8)); gate.setBounds (s.removeFromLeft (px (52)).reduced (0, px (6)));
-    s.removeFromLeft (px (8)); separate.setBounds (s.removeFromLeft (px (112)).reduced (0, px (6)));
     s.removeFromLeft (px (16));
     const int each = (s.getWidth() - 2 * px (14)) / 3;
     for (auto* k : { &sensitivity, &grouping, &volume }) { k->setBounds (s.removeFromLeft (each)); s.removeFromLeft (px (14)); }

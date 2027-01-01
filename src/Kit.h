@@ -23,18 +23,18 @@ struct Pad
     AudioPtr isolated;                         // only for drums that were separated from a layer
     juce::MemoryBlock isolatedFlac;
 
-    int   chosen = 0;                          // index into hits
+    int   chosen = 0, best = 0;                // indices into hits: the one in use and the cleanest one
     float gainDb = 0.0f, semitones = 0.0f, length = 1.0f;
     float punch = 0.0f;                        // -1..1, transient quieter / louder
     static constexpr float lowCutOff = 20.0f, highCutOff = 20000.0f;   // these positions mean no filter
     float lowCut = lowCutOff, highCut = highCutOff;
     int   lowOrder = 2, highOrder = 2;         // Butterworth order, 6 dB/octave each
     bool  reverse = false, renamed = false;
-    int   output = 0;                          // 0 = main, 1..15 = separate stereo outputs
 
     AudioPtr rendered;                         // exactly what is heard and dragged out
     int mainClass() const { return classes.empty() ? (int) dls::Perc : classes.front(); }
-    bool touched() const { return renamed || reverse || gainDb != 0.0f || semitones != 0.0f || length != 1.0f || chosen != 0 || output != 0 || punch != 0.0f || lowCut > lowCutOff || highCut < highCutOff; }
+    void setHits (std::vector<int> newHits, int chosenSlice, int bestSlice);   // kept in the order they are played
+    bool touched() const { return renamed || reverse || gainDb != 0.0f || semitones != 0.0f || length != 1.0f || chosen != best || punch != 0.0f || lowCut > lowCutOff || highCut < highCutOff; }
 };
 
 struct Slice { int start = 0, end = 0, pad = -1; };
@@ -50,8 +50,8 @@ struct Kit : juce::ReferenceCountedObject
     std::vector<Pad> pads;
     double bpm = 0.0;
 
-    static constexpr int numOutputs = 16;
-    void routeSeparately (bool separate);      // pad 1 to output 2, pad 2 to output 3, ...
+    juce::String hitName (int pad, int hit) const;     // "Kick - Hit 3", or just "Crash" when there is only one
+    juce::String sliceName (int slice) const;
     void renderPad (int index);
     AudioPtr renderSlice (int index) const;
 
