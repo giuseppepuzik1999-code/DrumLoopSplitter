@@ -438,7 +438,9 @@ Result analyseAt (const Channels& audio, double sr, std::vector<int> onsets, con
     {
         const auto& h = r.hits[(size_t) i];
         const float secs = (float) ((h.end - h.start) / sr);
-        return h.cleanliness + 0.5f * (h.level - loudest) + 9.0f * std::log2 (std::min (secs, 0.6f) + 0.02f);
+        // A loud tail of the previous drum would be part of the sample, whatever band it is in.
+        const float tail = *std::max_element (h.spec.begin(), h.spec.begin() + numBands) - h.level;
+        return h.cleanliness - 0.8f * std::max (0.0f, tail + 40.0f) + 0.5f * (h.level - loudest) + 9.0f * std::log2 (std::min (secs, 0.6f) + 0.02f);
     };
 
     for (auto& c : cl)
