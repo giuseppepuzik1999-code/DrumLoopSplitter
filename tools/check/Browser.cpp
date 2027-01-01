@@ -23,10 +23,12 @@ struct Server final : public juce::Thread
             juce::MemoryBlock body (html.toRawUTF8(), html.getNumBytesAsUTF8()); if (file) body = wav;
             const auto head = juce::String ("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ") + (file ? "audio/wav\r\nContent-Disposition: attachment; filename=\"browser test loop.wav\"" : "text/html") + "\r\nContent-Length: " + juce::String (body.getSize()) + "\r\n\r\n";
             c->write (head.toRawUTF8(), (int) head.getNumBytesAsUTF8()); c->write (body.getData(), (int) body.getSize());
+            if (! file && request.startsWith ("GET / ") && served == 0) served = juce::Time::getMillisecondCounter();
             c->waitUntilReady (true, 1000);
         }
     }
     juce::StreamingSocket socket; juce::MemoryBlock wav; bool ok = false;
+    std::atomic<juce::uint32> served { 0 };              // when the page was first sent
 };
 
 static void pump (int ms, const std::function<bool()>& until)
@@ -39,7 +41,8 @@ static void pump (int ms, const std::function<bool()>& until)
     }
 }
 
-static void capture (HWND window, const juce::File& file)
+// Returns whether the white test page really fills the page area on screen.
+static bool capture (HWND window, const juce::File& file)
 {
     RECT r; GetWindowRect (window, &r); const int w = r.right - r.left, h = r.bottom - r.top;
     HDC screen = GetDC (nullptr), memory = CreateCompatibleDC (screen);
@@ -50,6 +53,7 @@ static void capture (HWND window, const juce::File& file)
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { const auto p = ((const juce::uint32*) bits)[y * w + x]; image.setPixelAt (x, y, juce::Colour (p | 0xff000000u)); }
     SelectObject (memory, old); DeleteObject (bitmap); DeleteDC (memory); ReleaseDC (nullptr, screen);
     file.deleteFile(); juce::FileOutputStream out (file); juce::PNGImageFormat().writeImageToStream (image, out);
+    return image.getPixelAt (w / 2, h * 3 / 4).getBrightness() > 0.95f;
 }
 
 bool checkBrowser (const juce::File& loop, const juce::File& out)
@@ -62,15 +66,15 @@ bool checkBrowser (const juce::File& loop, const juce::File& out)
     editor.setSize (900, 600); editor.addToDesktop (0); editor.setTopLeftPosition (20, 20); editor.setVisible (true); editor.toFront (true);
     editor.showBrowser (true);
     const auto started = juce::Time::getMillisecondCounter();
-    bool shot = false;
+    bool shot = false, visible = false;
     pump (60000, [&]
     {
-        if (! shot && juce::Time::getMillisecondCounter() - started > 4500) { shot = true; capture ((HWND) editor.getPeer()->getNativeHandle(), out.getChildFile ("browser.png")); }
+        if (! shot && server.served != 0 && juce::Time::getMillisecondCounter() - server.served > 2500) { shot = true; visible = capture ((HWND) editor.getPeer()->getNativeHandle(), out.getChildFile ("browser.png")); }
         return p.getKit() != nullptr;
     });
     const auto kit = p.getKit();
-    std::cout << "  arrived: " << (kit != nullptr ? kit->loop->name : juce::String ("nothing")) << " after " << (juce::Time::getMillisecondCounter() - started) << " ms\n";
-    const bool ok = server.ok && kit != nullptr && kit->loop->name.startsWith ("browser test loop") && kit->pads.size() > 2 && ! editor.isBrowserOpen();
+    std::cout << "  arrived: " << (kit != nullptr ? kit->loop->name : juce::String ("nothing")) << " after " << (juce::Time::getMillisecondCounter() - started) << " ms, page visible on screen: " << (visible ? "yes" : "no") << "\n";
+    const bool ok = server.ok && visible && kit != nullptr && kit->loop->name.startsWith ("browser test loop") && kit->pads.size() > 2 && ! editor.isBrowserOpen();
     editor.showBrowser (true); pump (500, [] { return false; });      // closing the editor with the page open must be safe
     e = nullptr; pump (500, [] { return false; });
     return ok;
